@@ -5,20 +5,30 @@ on:
     - cron: '0 */4 * * *'   # 每隔 4 小时触发一次 (UTC 时间)
   workflow_dispatch:        # 支持手动触发
 
+permissions:
+  contents: read
+  packages: read            # 必须添加此权限，以允许读取 GHCR 包
+
 env:
-  # 从 GitHub Secrets 读取配置
   ACR_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
   ACR_NAMESPACE: ${{ secrets.ALIYUN_NAMESPACE }}
-  
-  # 源镜像与目标镜像配置
   SOURCE_IMAGE: ghcr.io/yanwk/comfyui-boot:cu126-megapak
-  # 这里将推送到你之前定义的 docker-hub-comfyui 命名空间下
   TARGET_IMAGE: ${{ secrets.ALIYUN_REGISTRY }}/${{ secrets.ALIYUN_NAMESPACE }}/comfyui-boot:cu126-megapak
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: Logout from GHCR (清除可能残留的失效凭证)
+        run: docker logout ghcr.io || true
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Login to Aliyun ACR
         uses: docker/login-action@v3
         with:
