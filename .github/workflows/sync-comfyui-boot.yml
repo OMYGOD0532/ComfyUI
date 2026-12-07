@@ -1,0 +1,45 @@
+name: Sync ComfyUI-boot (cu126-megapak) to Aliyun ACR
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'   # 每隔 4 小时触发一次 (UTC 时间)
+  workflow_dispatch:        # 支持手动触发
+
+env:
+  # 从 GitHub Secrets 读取配置
+  ACR_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
+  ACR_NAMESPACE: ${{ secrets.ALIYUN_NAMESPACE }}
+  
+  # 源镜像与目标镜像配置
+  SOURCE_IMAGE: ghcr.io/yanwk/comfyui-boot:cu126-megapak
+  # 这里将推送到你之前定义的 docker-hub-comfyui 命名空间下
+  TARGET_IMAGE: ${{ secrets.ALIYUN_REGISTRY }}/${{ secrets.ALIYUN_NAMESPACE }}/comfyui-boot:cu126-megapak
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to Aliyun ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ALIYUN_REGISTRY }}
+          username: ${{ secrets.ALIYUN_USERNAME }}
+          password: ${{ secrets.ALIYUN_PASSWORD }}
+
+      - name: Pull, retag and push
+        run: |
+          set -euo pipefail
+          echo "=================================================="
+          echo "开始拉取上游镜像: ${SOURCE_IMAGE} ..."
+          docker pull "${SOURCE_IMAGE}"
+
+          echo "=================================================="
+          echo "重新打标签为目标镜像: ${TARGET_IMAGE} ..."
+          docker tag "${SOURCE_IMAGE}" "${TARGET_IMAGE}"
+
+          echo "=================================================="
+          echo "推送镜像至阿里云 ACR ..."
+          docker push "${TARGET_IMAGE}"
+
+          echo "=================================================="
+          echo "✅ 同步完成: ${TARGET_IMAGE}"
