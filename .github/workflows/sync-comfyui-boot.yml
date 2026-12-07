@@ -15,22 +15,51 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Skopeo
+      # 步骤 1：清理空间（必须，镜像太大）
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 512
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
+      # 步骤 2：安装 Skopeo 和 jq（jq 用于修改 json 文件）
+      - name: Install Skopeo and jq
         run: |
           sudo apt-get update
-          sudo apt-get install -y skopeo
+          sudo apt-get install -y skopeo jq
 
-      - name: Sync Image with Skopeo (Format v2s2)
+      # 步骤 3：下载到本地 -> 剥离证明文件 -> 推送
+      - name: Pull, strip attestations, and push
         run: |
           set -euo pipefail
           
-          echo "开始通过 Skopeo 复制镜像 (强制 v2s2 格式): ${SOURCE_IMAGE} -> ${TARGET_IMAGE} ..."
-          
-          # 核心命令：添加了 --format v2s2 参数
-          skopeo copy --all --format v2s2 \
+          echo "=================================================="
+          echo "1. 开始拉取镜像到本地 OCI 目录 (这可能需要几分钟)..."
+          skopeo copy --all \
             --src-creds "${{ secrets.DOCKERHUB_USERNAME }}:${{ secrets.DOCKERHUB_TOKEN }}" \
-            --dest-creds "${{ secrets.ALIYUN_USERNAME }}:${{ secrets.ALIYUN_PASSWORD }}" \
             docker://${{ env.SOURCE_IMAGE }} \
+            oci:./local-oci-image
+
+          echo "=================================================="
+          echo "2. 剥离 attestation manifest ..."
+          # 使用 jq 过滤掉 index.json 中带有 attestation 标记的条目
+          jq '.manifests |= map(select(.annotations["vnd.docker.reference.type"] != "attestation-manifest"))' \
+            local-oci-image/index.json > local-oci-image/index_new.json
+          mv local-oci-image/index_new.json local-oci-image/index.json
+          
+          echo "剥离后的 manifest 列表："
+          cat local-oci-image/index.json
+
+          echo "=================================================="
+          echo "3. 推送清理后的镜像到阿里云 ACR (这可能需要几分钟)..."
+          skopeo copy --all \
+            --dest-creds "${{ secrets.ALIYUN_USERNAME }}:${{ secrets.ALIYUN_PASSWORD }}" \
+            oci:./local-oci-image \
             docker://${{ env.TARGET_IMAGE }}
-            
+
           echo "✅ 同步完成: ${TARGET_IMAGE}"
