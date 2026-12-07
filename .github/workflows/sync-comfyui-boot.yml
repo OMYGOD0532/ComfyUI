@@ -2,14 +2,13 @@ name: Sync ComfyUI-boot (cu126-megapak) to Aliyun ACR
 
 on:
   schedule:
-    - cron: '0 */4 * * *'   # 每隔 4 小时触发一次
+    - cron: '0 */6 * * *'   # 每 6 小时触发一次
   workflow_dispatch:        # 支持手动触发
 
 env:
   ACR_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
   ACR_NAMESPACE: ${{ secrets.ALIYUN_NAMESPACE }}
-  
-  # 关键修正：源镜像改为 Docker Hub 地址
+  # 关键：源镜像地址必须是 Docker Hub 格式
   SOURCE_IMAGE: yanwk/comfyui-boot:cu126-megapak
   TARGET_IMAGE: ${{ secrets.ALIYUN_REGISTRY }}/${{ secrets.ALIYUN_NAMESPACE }}/comfyui-boot:cu126-megapak
 
@@ -17,7 +16,14 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      # 注意：拉取 Docker Hub 的公开镜像无需登录 GHCR，所以移除了 GHCR 登录步骤
+      # 步骤 1: 登录 Docker Hub（推荐，用于规避速率限制）
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 步骤 2: 登录阿里云 ACR
       - name: Login to Aliyun ACR
         uses: docker/login-action@v3
         with:
@@ -25,20 +31,17 @@ jobs:
           username: ${{ secrets.ALIYUN_USERNAME }}
           password: ${{ secrets.ALIYUN_PASSWORD }}
 
+      # 步骤 3: 拉取、重打标签并推送
       - name: Pull, retag and push
         run: |
           set -euo pipefail
-          echo "=================================================="
           echo "开始拉取上游镜像: ${SOURCE_IMAGE} ..."
           docker pull "${SOURCE_IMAGE}"
 
-          echo "=================================================="
-          echo "重新打标签为目标镜像: ${TARGET_IMAGE} ..."
+          echo "重新打标签为: ${TARGET_IMAGE} ..."
           docker tag "${SOURCE_IMAGE}" "${TARGET_IMAGE}"
 
-          echo "=================================================="
           echo "推送镜像至阿里云 ACR ..."
           docker push "${TARGET_IMAGE}"
 
-          echo "=================================================="
           echo "✅ 同步完成: ${TARGET_IMAGE}"
